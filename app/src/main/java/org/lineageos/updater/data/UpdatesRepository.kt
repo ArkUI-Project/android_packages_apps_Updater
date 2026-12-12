@@ -66,40 +66,12 @@ class UpdatesRepository(
         // A response from the previous channel must not replace the new selection.
         if (userPreferencesRepository.getUpdateChannel() != channel) return@withLock null
 
-        val localUpdates = withContext(Dispatchers.IO) {
-            localDataSource.getUpdates()
-        }.associateBy { it.downloadId }
-
-        val networkIds = networkUpdates.map { it.downloadId }.toSet()
-
-        if (localUpdates.isNotEmpty() && networkUpdates.any { it.downloadId !in localUpdates }) {
-            notificationHelper.showNewUpdatesNotification()
+        val hasNewUpdates = withContext(Dispatchers.IO) {
+            localDataSource.refreshChannel(channel.storageValue, networkUpdates)
         }
-
-        withContext(Dispatchers.IO) {
-            // Merge local state into each network update and upsert into the DB.
-            // Room's observeUpdates() Flow will emit automatically if anything changed.
-            networkUpdates.forEach { networkUpdate ->
-                val local = localUpdates[networkUpdate.downloadId]
-                val update = if (local != null && local.status.persistentStatus > 0) {
-                    networkUpdate.copy(status = local.status, file = local.file)
-                } else {
-                    networkUpdate
-                }
-                localDataSource.addUpdate(update)
-            }
-
-            // Retain downloaded packages and other channels when refreshing this channel.
-            localUpdates.values.filter {
-                it.downloadId !in networkIds && it.downloadId != Update.LOCAL_ID &&
-                    it.type == "OFFICIAL" && it.channel == channel.storageValue &&
-                    it.status.persistentStatus == 0 && it.downloadUrl != null
-            }.forEach {
-                localDataSource.removeUpdate(it.downloadId)
-            }
-        }
-
-        if (userPreferencesRepository.getUpdateChannel() == channel) System.currentTimeMillis() else null
+        if (userPreferencesRepository.getUpdateChannel() != channel) return@withLock null
+        if (hasNewUpdates) notificationHelper.showNewUpdatesNotification()
+        System.currentTimeMillis()
     }
 
     private fun filterUpdates(update: Update, channel: UpdateChannel): Boolean {

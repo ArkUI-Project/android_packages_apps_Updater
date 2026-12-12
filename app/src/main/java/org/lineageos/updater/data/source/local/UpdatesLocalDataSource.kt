@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: The LineageOS Project
+ * SPDX-FileCopyrightText: 2026 The ArkUI Project
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -12,6 +13,9 @@ import org.lineageos.updater.data.UpdateStatus
 
 class UpdatesLocalDataSource(private val updateDao: UpdateDao) {
     fun getUpdates(): List<Update> = updateDao.getUpdates().map { it.toUpdate() }
+
+    fun refreshChannel(channel: String, updates: List<Update>): Boolean =
+        updateDao.refreshChannel(channel, updates.map { it.toEntity() })
 
     fun observeUpdates(): Flow<List<Update>> =
         updateDao.observeUpdates().map { it.map(UpdateEntity::toUpdate) }
