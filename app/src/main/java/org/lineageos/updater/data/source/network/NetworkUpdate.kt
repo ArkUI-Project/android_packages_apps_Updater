@@ -8,6 +8,7 @@ package org.lineageos.updater.data.source.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import org.lineageos.updater.data.Update
 import org.lineageos.updater.data.UpdateChannel
 import org.lineageos.updater.misc.Constants
@@ -47,18 +48,24 @@ private data class PackageFileRange(
     val size: Long,
 )
 
-private fun String.parsePackageFileRanges() =
-    split(",").associate { token ->
-        val parts = token.trim().split(":")
-        parts[0].trim() to PackageFileRange(
-            offset = parts[1].trim().toLong(),
-            size = parts[2].trim().toLong(),
-        )
+private fun String.parsePackageFileRanges(fileSize: Long): Map<String, PackageFileRange> = buildMap {
+    for (token in split(',')) {
+        val parts = token.split(':', limit = 4)
+        val name = parts.first().trim()
+        val offset = parts.getOrNull(1)?.trim()?.toLongOrNull()
+        val size = parts.getOrNull(2)?.trim()?.toLongOrNull()
+        if (parts.size != 3 || name.isEmpty() || containsKey(name) ||
+            offset == null || offset < 0 || size == null || size <= 0 || offset > fileSize - size
+        ) {
+            throw SerializationException("Invalid OTA property file range")
+        }
+        put(name, PackageFileRange(offset, size))
     }
+}
 
 fun NetworkUpdate.toUpdate(): Update {
     val file = files[0]
-    val packageFileRanges = file.otaPropertyFiles?.parsePackageFileRanges().orEmpty()
+    val packageFileRanges = file.otaPropertyFiles?.parsePackageFileRanges(file.size).orEmpty()
     val payloadMetadataRange = packageFileRanges[Constants.AB_PAYLOAD_METADATA_PATH]
     val payloadRange = packageFileRanges[Constants.AB_PAYLOAD_BIN_PATH]
     val payloadPropertiesRange = packageFileRanges[Constants.AB_PAYLOAD_PROPERTIES_PATH]
